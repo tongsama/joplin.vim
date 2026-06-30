@@ -3,9 +3,9 @@
 import json
 
 import requests
+from urllib.parse import urlencode
 
 from .node import FolderNode, NoteNode, ResourceNode, TagNode, factory_node
-
 
 class Joplin(object):
     """Joplin operation"""
@@ -41,25 +41,55 @@ class Joplin(object):
         """
         path = '/search'
         kwargs = {'query': query}
+
+        cls = NoteNode
         if typ is not None:
             kwargs['type'] = typ
 
-        nodes = self._get_by_path(factory_node, path, **kwargs)
+        #nodes = self._get_by_path(factory_node, path, **kwargs)
+
+            if typ == 'folder':
+                cls = FolderNode
+            elif typ == 'tag':
+                cls = TagNode
+            elif typ == 'resource':
+                cls = ResourceNode
+            else:
+                cls = NoteNode
+
+        nodes = self._get_by_path(cls, '/search', **kwargs)
         nodes = list(filter(lambda node: node is not None, nodes))
+
+        if cls == NoteNode:
+            for node in nodes:
+                node.type_ = 1
+
         return nodes
 
     def _get_by_path_page(self, cls, path, page, **kwargs):
-        url = '%s%s?token=%s&page=%d' % (self.base_url, path, self.token, page)
-        for k, v in kwargs.items():
-            url += '&%s=%s' % (k, str(v))
+        #url = '%s%s?token=%s&page=%d' % (self.base_url, path, self.token, page)
+        #for k, v in kwargs.items():
+        #    url += '&%s=%s' % (k, str(v))
+        params = {
+                    'token': self.token,
+                    'page': page,
+                }
+        params.update(kwargs)
 
         # fetch all data with body
         # the body is to large and useless
-        if cls != factory_node:
-            fields = list(filter(lambda field: field != 'body',
-                                 cls().fields()))
+        #if cls != factory_node:
+        if cls != factory_node and 'fields' not in params:
+            fields = list(filter(lambda field: field != 'body', cls().fields()))
             fields_str = ','.join(fields)
-            url += '&fields=' + fields_str
+            #url += '&fields=' + fields_str
+            params['fields'] = fields_str
+
+        url = '%s%s?%s' % (
+            self.base_url,
+            path,
+            urlencode(params),
+        )
         json = {}
         try:
             r = requests.get(url)

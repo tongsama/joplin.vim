@@ -946,10 +946,18 @@ class Win(object):
         if len(nodes) == 0:
             vim.command('echo "Joplin: search <%s>, not found"' % query)
             return
-        items = list([{
-            'text': self._joplin.node_path(node) + "| " + node.id,
-        } for node in nodes])
 
+        def search_result_text(node):
+            path = self._joplin.node_path(node)
+            #return node.title if path == '' else '%s/%s' % (path, node.title)
+            return path if path != '' else node.title
+
+        items = list([{
+            #'text': self._joplin.node_path(node) + "| " + node.id,
+            #'text': search_result_text(node),
+            'text': search_result_text(node),
+            'user_data': node.id,
+        } for node in nodes])
         title = 'JoplinSearch "%s"' % query
         result = vim.Function('setqflist')(
             [], 'r', {
@@ -968,12 +976,44 @@ class Win(object):
 
     def edit_cur_search(self, last_query):
         line = vim.Function('line')('.')
-        content = vim.Function('getline')(line).decode()
-        items = content.split('|')
-        if len(items) < 2:
+        #content = vim.Function('getline')(line).decode()
+        #items = content.split('|')
+        #if len(items) < 2:
+
+        #qflist = vim.Function('getqflist')({
+        #    'idx': 1,
+        #    'items': 1,
+        #})
+        #idx = int(qflist['idx']) - 1
+
+        qflist = vim.Function('getqflist')({
+            'items': 1,
+        })
+
+        idx = int(vim.Function('line')('.')) - 1
+        items = qflist['items']
+
+        if idx < 0 or idx >= len(items):
             return
-        id = items[-1].strip()
-        note = self._joplin.get(NoteNode, id)
+        #id = items[-1].strip()
+        #note = self._joplin.get(NoteNode, id)
+        #note_id = items[idx]['user_data']
+        item = items[idx]
+        note_id = item.get('user_data', '')
+
+        if isinstance(note_id, bytes):
+            note_id = note_id.decode('utf-8')
+
+        if note_id == '':
+            vim.command('echo "Joplin: search result has no note id"')
+            return
+
+        note = self._joplin.get(NoteNode, note_id)
+
+        if note is None:
+            vim.command('echo "Joplin: note <%s>, not found"' % note_id)
+            return
+
         curbufnr = vim.Function('bufnr')('%')
         treebufnr = vim.Function('bufnr')(bufname())
         buflist = vim.Function('tabpagebuflist')()
@@ -986,7 +1026,23 @@ class Win(object):
         self._edit_note('edit', reopen, note, 0)
         vim.Function('setqflist')([], 'a', {'idx': line})
         if self._last_query != '':
-            vim.command('/%s' % self._last_query)
+            #vim.command('/%s' % self._last_query)
+            self._jump_to_search_query(self._last_query)
+
+    def _jump_to_search_query(self, query):
+        if query is None:
+            return
+
+        if isinstance(query, bytes):
+            query = query.decode('utf-8')
+
+        if query == '':
+            return
+
+        # Use a very-nomagic pattern so search words are treated literally.
+        # search() returns 0 when not found, instead of raising E486.
+        pattern = r'\V' + query.replace('\\', r'\\')
+        vim.Function('search')(pattern, 'w')
 
     # ============================== note cmds
     def cmd_note_info(self):
